@@ -8,7 +8,10 @@ from aiogram.filters import CommandStart
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 
 from bot.keyboards import plans_kb
-from bot.plans import PLANS, plan_title
+from bot.db import Database
+from bot.plans import DAYS_IN_MONTH, PLANS, plan_title
+from bot.subs import SubscriptionService
+from bot.texts import fmt_date
 
 CHANNEL_TITLE = "Закрытый канал"
 ABOUT = "Тут посты, которых нет в открытом доступе. Доступ по подписке, выбери срок:"
@@ -17,8 +20,12 @@ dp = Dispatcher()
 
 
 @dp.message(CommandStart())
-async def start(message: Message):
-    await message.answer(f"<b>{CHANNEL_TITLE}</b>\n\n{ABOUT}", reply_markup=plans_kb())
+async def start(message: Message, svc: SubscriptionService):
+    text = f"<b>{CHANNEL_TITLE}</b>\n\n{ABOUT}"
+    if await svc.is_active(message.from_user.id):
+        expires = await svc.expires_at(message.from_user.id)
+        text += f"\n\nТвоя подписка активна до {fmt_date(expires)}"
+    await message.answer(text, reply_markup=plans_kb())
 
 
 @dp.callback_query(F.data.startswith("plan:"))
@@ -44,15 +51,26 @@ async def pre_checkout(query: PreCheckoutQuery):
 
 
 @dp.message(F.successful_payment)
-async def paid(message: Message):
-    months = int(message.successful_payment.invoice_payload.split(":")[1])
-    await message.answer(f"Оплата прошла, спасибо! Подписка на {plan_title(months)}")
+async def paid(message: Message, svc: SubscriptionService):
+    sp = message.successful_payment
+    months = int(sp.invoice_payload.split(":")[1])
+    expires = await svc.pay(message.from_user.id, "stars", sp.currency, sp.total_amount,
+                            months * DAYS_IN_MONTH, sp.telegram_payment_charge_id)
+    if expires is None:
+        await message.answer("Этот платёж уже учтён")
+        return
+    await message.answer(f"Оплата прошла, спасибо! Подписка активна до {fmt_date(expires)}")
 
 
 async def main():
     logging.basicConfig(level=logging.INFO)
     bot = Bot(os.environ["BOT_TOKEN"], default=DefaultBotProperties(parse_mode="HTML"))
-    await dp.start_polling(bot)
+    db = Database(os.getenv("DB_PATH", "subs.db"))
+    await db.connect()
+    try:
+        await dp.start_polling(bot, svc=SubscriptionService(db))
+    finally:
+        await db.close()
 
 
 if __name__ == "__main__":

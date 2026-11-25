@@ -8,3 +8,7 @@ def plan_title(months: int) -> str:
     if months in (2, 3, 4):
         return f"{months} месяца"
     return f"{months} месяцев"
+
+
+# месяц считаю ровно за 30 дней, так проще
+DAYS_IN_MONTH = 30
