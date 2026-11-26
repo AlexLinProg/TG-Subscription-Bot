@@ -1,12 +1,22 @@
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 
+from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
+
 from bot.db import Database
+from bot.texts import fmt_date
+
+log = logging.getLogger(__name__)
 
 
 class SubscriptionService:
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, bot: Bot, channel_id: int, invite_ttl_hours: int = 24):
         self.db = db
+        self.bot = bot
+        self.channel_id = channel_id
+        self.invite_ttl = timedelta(hours=invite_ttl_hours)
         self._lock = asyncio.Lock()
 
     def now(self) -> datetime:
@@ -28,3 +38,32 @@ class SubscriptionService:
             expires = self.now() + timedelta(days=days)
             await self.db.set_expiry(user_id, expires)
             return expires
+
+    async def make_invite(self, user_id: int) -> str:
+        # ссылка с заявкой: просто так по ней не зайти, заявку одобряю только с подпиской
+        expires = self.now() + self.invite_ttl
+        link = await self.bot.create_chat_invite_link(
+            self.channel_id, name=f"sub {user_id}", expire_date=expires, creates_join_request=True,
+        )
+        await self.db.add_invite(link.invite_link, user_id, expires)
+        return link.invite_link
+
+    async def grant_access(self, user_id: int, expires: datetime):
+        link = await self.make_invite(user_id)
+        hours = int(self.invite_ttl.total_seconds() // 3600)
+        await self.bot.send_message(
+            user_id,
+            f"Оплата прошла, спасибо! Подписка активна до {fmt_date(expires)}\n\n"
+            f"Вот твоя личная ссылка в канал, она работает {hours} ч:\n{link}",
+        )
+
+    async def on_join_request(self, user_id: int) -> bool:
+        if await self.is_active(user_id):
+            await self.bot.approve_chat_join_request(self.channel_id, user_id)
+            return True
+        await self.bot.decline_chat_join_request(self.channel_id, user_id)
+        try:
+            await self.bot.send_message(user_id, "Подписки нет или она закончилась. Оформить можно тут: /start")
+        except TelegramAPIError as e:
+            log.info("не смог написать %s: %s", user_id, e)
+        return False

@@ -3,7 +3,7 @@ from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 
 from bot.plans import DAYS_IN_MONTH, PLANS, plan_title
 from bot.subs import SubscriptionService
-from bot.texts import CHANNEL_TITLE, fmt_date
+from bot.texts import CHANNEL_TITLE
 
 router = Router()
 
@@ -39,4 +39,4 @@ async def paid(message: Message, svc: SubscriptionService):
     if expires is None:
         await message.answer("Этот платёж уже учтён")
         return
-    await message.answer(f"Оплата прошла, спасибо! Подписка активна до {fmt_date(expires)}")
+    await svc.grant_access(message.from_user.id, expires)

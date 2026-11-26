@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS payments (
     charge_id TEXT UNIQUE,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS invites (
+    link TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -69,3 +75,10 @@ class Database:
         )
         await self.conn.commit()
         return cur.rowcount == 1
+
+    async def add_invite(self, link: str, user_id: int, expires_at: datetime):
+        await self.conn.execute(
+            "INSERT OR REPLACE INTO invites (link, user_id, expires_at) VALUES (?, ?, ?)",
+            (link, user_id, to_db(expires_at)),
+        )
+        await self.conn.commit()
