@@ -10,4 +10,5 @@ router = Router()
 async def join_request(request: ChatJoinRequest, svc: SubscriptionService):
     if request.chat.id != svc.channel_id:
         return
-    await svc.on_join_request(request.from_user.id)
+    link = request.invite_link.invite_link if request.invite_link else None
+    await svc.on_join_request(request.from_user.id, link)

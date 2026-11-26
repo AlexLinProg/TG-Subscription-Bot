@@ -10,6 +10,8 @@ from bot.texts import fmt_date
 
 log = logging.getLogger(__name__)
 
+IN_CHANNEL = {"member", "administrator", "creator"}
+
 
 class SubscriptionService:
     def __init__(self, db: Database, bot: Bot, channel_id: int, invite_ttl_hours: int = 24):
@@ -48,7 +50,18 @@ class SubscriptionService:
         await self.db.add_invite(link.invite_link, user_id, expires)
         return link.invite_link
 
+    async def is_member(self, user_id: int) -> bool:
+        try:
+            member = await self.bot.get_chat_member(self.channel_id, user_id)
+        except TelegramAPIError:
+            return False
+        return member.status in IN_CHANNEL or (member.status == "restricted" and member.is_member)
+
     async def grant_access(self, user_id: int, expires: datetime):
+        if await self.is_member(user_id):
+            # уже в канале, ссылка не нужна
+            await self.bot.send_message(user_id, f"Оплата прошла, спасибо! Подписка активна до {fmt_date(expires)}")
+            return
         link = await self.make_invite(user_id)
         hours = int(self.invite_ttl.total_seconds() // 3600)
         await self.bot.send_message(
@@ -57,9 +70,15 @@ class SubscriptionService:
             f"Вот твоя личная ссылка в канал, она работает {hours} ч:\n{link}",
         )
 
-    async def on_join_request(self, user_id: int) -> bool:
+    async def on_join_request(self, user_id: int, link: str | None = None) -> bool:
         if await self.is_active(user_id):
             await self.bot.approve_chat_join_request(self.channel_id, user_id)
+            # ссылка своё отработала, отзываю, чтобы её не пустили по рукам
+            if link and await self.db.use_invite(link):
+                try:
+                    await self.bot.revoke_chat_invite_link(self.channel_id, link)
+                except TelegramAPIError as e:
+                    log.info("не смог отозвать ссылку: %s", e)
             return True
         await self.bot.decline_chat_join_request(self.channel_id, user_id)
         try:

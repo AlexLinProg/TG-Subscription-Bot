@@ -82,3 +82,8 @@ class Database:
             (link, user_id, to_db(expires_at)),
         )
         await self.conn.commit()
+
+    async def use_invite(self, link: str) -> bool:
+        cur = await self.conn.execute("UPDATE invites SET used = 1 WHERE link = ? AND used = 0", (link,))
+        await self.conn.commit()
+        return cur.rowcount == 1
