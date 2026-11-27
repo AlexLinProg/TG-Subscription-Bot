@@ -1,6 +1,6 @@
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.filters import CommandStart
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from bot.keyboards import plans_kb
 from bot.subs import SubscriptionService
@@ -16,3 +16,9 @@ async def start(message: Message, svc: SubscriptionService):
         expires = await svc.expires_at(message.from_user.id)
         text += f"\n\nТвоя подписка активна до {fmt_date(expires)}"
     await message.answer(text, reply_markup=plans_kb())
+
+
+@router.callback_query(F.data == "renew")
+async def renew(call: CallbackQuery):
+    await call.message.answer("На сколько продлить?", reply_markup=plans_kb())
+    await call.answer()

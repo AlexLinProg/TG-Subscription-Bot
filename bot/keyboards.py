@@ -9,3 +9,7 @@ def plans_kb() -> InlineKeyboardMarkup:
         for m, price in PLANS.items()
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def renew_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Продлить", callback_data="renew")]])

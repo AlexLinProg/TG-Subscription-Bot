@@ -7,7 +7,9 @@ FMT = "%Y-%m-%d %H:%M:%S"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS subscriptions (
     user_id INTEGER PRIMARY KEY,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    reminded_3d INTEGER NOT NULL DEFAULT 0,
+    reminded_1d INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,7 +62,7 @@ class Database:
     async def set_expiry(self, user_id: int, expires_at: datetime):
         await self.conn.execute(
             "INSERT INTO subscriptions (user_id, expires_at) VALUES (?, ?) "
-            "ON CONFLICT(user_id) DO UPDATE SET expires_at = excluded.expires_at",
+            "ON CONFLICT(user_id) DO UPDATE SET expires_at = excluded.expires_at, reminded_3d = 0, reminded_1d = 0",
             (user_id, to_db(expires_at)),
         )
         await self.conn.commit()
@@ -87,3 +89,16 @@ class Database:
         cur = await self.conn.execute("UPDATE invites SET used = 1 WHERE link = ? AND used = 0", (link,))
         await self.conn.commit()
         return cur.rowcount == 1
+
+    async def due_reminders(self, flag: str, now: datetime, until: datetime) -> list[int]:
+        # flag - reminded_3d или reminded_1d, снаружи не приходит
+        cur = await self.conn.execute(
+            f"SELECT user_id FROM subscriptions WHERE {flag} = 0 AND expires_at > ? AND expires_at <= ?",
+            (to_db(now), to_db(until)),
+        )
+        return [row["user_id"] for row in await cur.fetchall()]
+
+    async def mark_reminded(self, user_id: int, *flags: str):
+        sets = ", ".join(f"{f} = 1" for f in flags)
+        await self.conn.execute(f"UPDATE subscriptions SET {sets} WHERE user_id = ?", (user_id,))
+        await self.conn.commit()

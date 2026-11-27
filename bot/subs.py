@@ -6,6 +6,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 
 from bot.db import Database
+from bot.keyboards import renew_kb
 from bot.texts import fmt_date
 
 log = logging.getLogger(__name__)
@@ -86,3 +87,27 @@ class SubscriptionService:
         except TelegramAPIError as e:
             log.info("не смог написать %s: %s", user_id, e)
         return False
+
+    async def _notify(self, user_id: int, text: str, **kwargs):
+        try:
+            await self.bot.send_message(user_id, text, **kwargs)
+        except TelegramAPIError as e:
+            log.info("не смог написать %s: %s", user_id, e)
+
+    async def send_reminders(self):
+        now = self.now()
+        # отмечаю до отправки: лучше одно потерянное напоминание, чем два одинаковых
+        # сначала за сутки, тогда напоминание за 3 дня уже не нужно
+        for user_id in await self.db.due_reminders("reminded_1d", now, now + timedelta(days=1)):
+            await self.db.mark_reminded(user_id, "reminded_1d", "reminded_3d")
+            expires = await self.db.get_expiry(user_id)
+            await self._notify(user_id, f"Подписка закончится меньше чем через сутки, {fmt_date(expires)}. "
+                                        f"Продлить?", reply_markup=renew_kb())
+        for user_id in await self.db.due_reminders("reminded_3d", now, now + timedelta(days=3)):
+            await self.db.mark_reminded(user_id, "reminded_3d")
+            expires = await self.db.get_expiry(user_id)
+            await self._notify(user_id, f"Подписка закончится через 3 дня, {fmt_date(expires)}. Продлить?",
+                               reply_markup=renew_kb())
+
+    async def tick(self):
+        await self.send_reminders()
