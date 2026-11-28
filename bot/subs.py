@@ -12,6 +12,7 @@ from bot.texts import fmt_date
 log = logging.getLogger(__name__)
 
 IN_CHANNEL = {"member", "administrator", "creator"}
+ADMINS = {"administrator", "creator"}
 
 
 class SubscriptionService:
@@ -109,5 +110,29 @@ class SubscriptionService:
             await self._notify(user_id, f"Подписка закончится через 3 дня, {fmt_date(expires)}. Продлить?",
                                reply_markup=renew_kb())
 
+    async def kick(self, user_id: int) -> str:
+        member = await self.bot.get_chat_member(self.channel_id, user_id)
+        if member.status in ADMINS:
+            return "admin"
+        if member.status not in IN_CHANNEL and not (member.status == "restricted" and member.is_member):
+            return "absent"
+        # бан и сразу разбан: из канала вылетает, но после оплаты сможет вернуться
+        await self.bot.ban_chat_member(self.channel_id, user_id)
+        await self.bot.unban_chat_member(self.channel_id, user_id, only_if_banned=True)
+        return "kicked"
+
+    async def expire_subscriptions(self):
+        for user_id in await self.db.expired_users(self.now()):
+            await self.db.mark_expired(user_id)
+            try:
+                status = await self.kick(user_id)
+            except TelegramAPIError as e:
+                log.warning("не смог убрать %s из канала: %s", user_id, e)
+                status = "error"
+            if status != "admin":
+                await self._notify(user_id, "Подписка закончилась, доступ к каналу закрыт. Продлить?",
+                                   reply_markup=renew_kb())
+
     async def tick(self):
         await self.send_reminders()
+        await self.expire_subscriptions()
