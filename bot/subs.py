@@ -39,9 +39,15 @@ class SubscriptionService:
         async with self._lock:
             if not await self.db.add_payment(user_id, method, currency, amount, days, charge_id, self.now()):
                 return None
-            expires = self.now() + timedelta(days=days)
-            await self.db.set_expiry(user_id, expires)
-            return expires
+            return await self._extend(user_id, days)
+
+    async def _extend(self, user_id: int, days: int) -> datetime:
+        # продление идёт от текущего конца подписки, если она ещё не кончилась
+        current = await self.db.get_expiry(user_id)
+        base = max(current, self.now()) if current else self.now()
+        expires = base + timedelta(days=days)
+        await self.db.set_expiry(user_id, expires)
+        return expires
 
     async def make_invite(self, user_id: int) -> str:
         # ссылка с заявкой: просто так по ней не зайти, заявку одобряю только с подпиской
