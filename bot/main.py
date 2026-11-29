@@ -5,6 +5,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 
 from bot.config import Settings
+from bot.crypto import CryptoPay
 from bot.db import Database
 from bot.handlers import admin, join, pay, start
 from bot.scheduler import every
@@ -20,10 +21,15 @@ async def main():
 
     db = Database(settings.db_path)
     await db.connect()
-    svc = SubscriptionService(db, bot, settings)
-    checker = asyncio.create_task(every(settings.check_interval_min * 60, svc.tick))
+    crypto = CryptoPay(settings.crypto_pay_token, settings.crypto_testnet) if settings.crypto_pay_token else None
+    svc = SubscriptionService(db, bot, settings, crypto)
+    tasks = [asyncio.create_task(every(settings.check_interval_min * 60, svc.tick))]
+    if crypto:
+        # крипту проверяю почаще, человек ждёт доступ сразу после оплаты
+        tasks.append(asyncio.create_task(every(30, svc.check_crypto)))
     try:
         await dp.start_polling(bot, svc=svc, settings=settings)
     finally:
-        checker.cancel()
+        for task in tasks:
+            task.cancel()
         await db.close()

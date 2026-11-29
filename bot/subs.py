@@ -6,8 +6,10 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 
 from bot.config import Settings
+from bot.crypto import CryptoPay
 from bot.db import Database
 from bot.keyboards import renew_kb
+from bot.plans import DAYS_IN_MONTH, plan_title
 from bot.texts import fmt_date
 
 log = logging.getLogger(__name__)
@@ -17,8 +19,9 @@ ADMINS = {"administrator", "creator"}
 
 
 class SubscriptionService:
-    def __init__(self, db: Database, bot: Bot, settings: Settings):
+    def __init__(self, db: Database, bot: Bot, settings: Settings, crypto: CryptoPay | None = None):
         self.db = db
+        self.crypto = crypto
         self.bot = bot
         self.settings = settings
         self.channel_id = settings.channel_id
@@ -143,6 +146,40 @@ class SubscriptionService:
     async def tick(self):
         await self.send_reminders()
         await self.expire_subscriptions()
+
+    async def create_crypto_invoice(self, user_id: int, months: int) -> tuple[int, str]:
+        price = self.settings.prices("crypto")[months]
+        amount = f"{price:g}"
+        asset = self.settings.crypto_asset
+        invoice = await self.crypto.create_invoice(
+            asset, amount, f"Подписка на {plan_title(months)}", payload=f"{user_id}:{months}",
+        )
+        await self.db.add_crypto_invoice(invoice["invoice_id"], user_id, months, asset, amount, self.now())
+        return invoice["invoice_id"], invoice["bot_invoice_url"]
+
+    async def check_crypto(self, only: int | None = None):
+        rows = await self.db.active_crypto_invoices()
+        if only is not None:
+            rows = [r for r in rows if r["invoice_id"] == only]
+        if not rows or self.crypto is None:
+            return
+        by_id = {r["invoice_id"]: r for r in rows}
+        for item in await self.crypto.get_invoices(list(by_id)):
+            row = by_id.get(item["invoice_id"])
+            if row is None:
+                continue
+            if item["status"] == "paid":
+                # сначала платёж, потом статус: если упадём посередине, повтор просто не пройдёт
+                expires = await self.pay(row["user_id"], "crypto", row["asset"], float(row["amount"]),
+                                         row["months"] * DAYS_IN_MONTH, f"crypto:{row['invoice_id']}")
+                await self.db.set_crypto_status(row["invoice_id"], "paid")
+                if expires:
+                    try:
+                        await self.grant_access(row["user_id"], expires)
+                    except TelegramAPIError as e:
+                        log.warning("оплата крипты прошла, но написать %s не вышло: %s", row["user_id"], e)
+            elif item["status"] == "expired":
+                await self.db.set_crypto_status(row["invoice_id"], "expired")
 
     # дальше всё для админки
 

@@ -18,3 +18,10 @@ def renew_kb() -> InlineKeyboardMarkup:
 def methods_kb(months: int, methods: list[str]) -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(text=METHODS[m], callback_data=f"pay:{m}:{months}")] for m in methods]
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def crypto_kb(url: str, invoice_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Оплатить", url=url)],
+        [InlineKeyboardButton(text="Я оплатил, проверить", callback_data=f"check:{invoice_id}")],
+    ])

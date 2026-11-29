@@ -29,6 +29,15 @@ CREATE TABLE IF NOT EXISTS invites (
     expires_at TEXT NOT NULL,
     used INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS crypto_invoices (
+    invoice_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    months INTEGER NOT NULL,
+    asset TEXT NOT NULL,
+    amount TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -136,4 +145,25 @@ class Database:
 
     async def mark_refunded(self, payment_id: int):
         await self.conn.execute("UPDATE payments SET refunded = 1 WHERE id = ?", (payment_id,))
+        await self.conn.commit()
+
+    async def add_crypto_invoice(self, invoice_id: int, user_id: int, months: int, asset: str, amount: str,
+                                 now: datetime):
+        await self.conn.execute(
+            "INSERT OR IGNORE INTO crypto_invoices (invoice_id, user_id, months, asset, amount, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (invoice_id, user_id, months, asset, amount, to_db(now)),
+        )
+        await self.conn.commit()
+
+    async def active_crypto_invoices(self) -> list[aiosqlite.Row]:
+        cur = await self.conn.execute("SELECT * FROM crypto_invoices WHERE status = 'active'")
+        return list(await cur.fetchall())
+
+    async def get_crypto_invoice(self, invoice_id: int) -> aiosqlite.Row | None:
+        cur = await self.conn.execute("SELECT * FROM crypto_invoices WHERE invoice_id = ?", (invoice_id,))
+        return await cur.fetchone()
+
+    async def set_crypto_status(self, invoice_id: int, status: str):
+        await self.conn.execute("UPDATE crypto_invoices SET status = ? WHERE invoice_id = ?", (status, invoice_id))
         await self.conn.commit()

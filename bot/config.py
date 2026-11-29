@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     prices_rub: str = ""
     # токен провайдера из BotFather (ЮKassa), без него рубли не показываю
     payments_provider_token: str = ""
+    # крипта через @CryptoBot - Crypto Pay - Create App
+    crypto_pay_token: str = ""
+    crypto_testnet: bool = False
+    crypto_asset: str = "USDT"
+    prices_crypto: str = ""
 
     db_path: str = "subs.db"
     check_interval_min: int = 10
@@ -35,6 +40,8 @@ class Settings(BaseSettings):
             return self.stars_prices
         if method == "rub" and self.payments_provider_token:
             return parse_prices(self.prices_rub)
+        if method == "crypto" and self.crypto_pay_token:
+            return parse_prices(self.prices_crypto)
         return {}
 
     def methods_for(self, months: int) -> list[str]:

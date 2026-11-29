@@ -1,11 +1,15 @@
+import logging
+
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 
 from bot.config import Settings
-from bot.keyboards import methods_kb
+from bot.crypto import CryptoPayError
+from bot.keyboards import crypto_kb, methods_kb
 from bot.plans import DAYS_IN_MONTH, plan_title
 from bot.subs import SubscriptionService
 
+log = logging.getLogger(__name__)
 router = Router()
 
 CURRENCY = {"stars": "XTR", "rub": "RUB"}
@@ -61,14 +65,45 @@ async def choose_plan(call: CallbackQuery, settings: Settings):
 
 
 @router.callback_query(F.data.startswith("pay:"))
-async def choose_method(call: CallbackQuery, settings: Settings):
+async def choose_method(call: CallbackQuery, settings: Settings, svc: SubscriptionService):
     _, method, months = call.data.split(":")
     months = int(months)
     if method not in settings.methods_for(months):
         await call.answer("Этот способ сейчас недоступен", show_alert=True)
         return
-    await send_invoice(call.message, settings, method, months)
+    if method == "crypto":
+        try:
+            invoice_id, url = await svc.create_crypto_invoice(call.from_user.id, months)
+        except (CryptoPayError, OSError) as e:
+            log.warning("crypto pay: %s", e)
+            await call.answer("Не получилось создать счёт, попробуй чуть позже", show_alert=True)
+            return
+        price = settings.prices("crypto")[months]
+        await call.message.answer(
+            f"Счёт на {price:g} {settings.crypto_asset}, действует час. После оплаты доступ придёт сам, "
+            f"обычно в течение минуты",
+            reply_markup=crypto_kb(url, invoice_id),
+        )
+    else:
+        await send_invoice(call.message, settings, method, months)
     await call.answer()
+
+
+@router.callback_query(F.data.startswith("check:"))
+async def check_crypto(call: CallbackQuery, svc: SubscriptionService):
+    invoice_id = int(call.data.split(":")[1])
+    invoice = await svc.db.get_crypto_invoice(invoice_id)
+    if invoice is None or invoice["user_id"] != call.from_user.id:
+        await call.answer()
+        return
+    if invoice["status"] == "active":
+        try:
+            await svc.check_crypto(only=invoice_id)
+        except (CryptoPayError, OSError) as e:
+            log.warning("crypto pay: %s", e)
+        invoice = await svc.db.get_crypto_invoice(invoice_id)
+    answers = {"paid": "Оплата пришла)", "expired": "Счёт истёк, создай новый через /start"}
+    await call.answer(answers.get(invoice["status"], "Оплата пока не пришла, проверь чуть позже"), show_alert=True)
 
 
 @router.pre_checkout_query()
