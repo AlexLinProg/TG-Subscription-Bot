@@ -1,12 +1,12 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot.plans import PLANS, plan_title
+from bot.plans import plan_title
 
 
-def plans_kb() -> InlineKeyboardMarkup:
+def plans_kb(prices: dict[int, int]) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text=f"{plan_title(m)} - {price} ⭐", callback_data=f"plan:{m}")]
-        for m, price in PLANS.items()
+        for m, price in prices.items()
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 

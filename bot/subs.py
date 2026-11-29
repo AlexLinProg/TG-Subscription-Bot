@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
 
+from bot.config import Settings
 from bot.db import Database
 from bot.keyboards import renew_kb
 from bot.texts import fmt_date
@@ -16,15 +17,19 @@ ADMINS = {"administrator", "creator"}
 
 
 class SubscriptionService:
-    def __init__(self, db: Database, bot: Bot, channel_id: int, invite_ttl_hours: int = 24):
+    def __init__(self, db: Database, bot: Bot, settings: Settings):
         self.db = db
         self.bot = bot
-        self.channel_id = channel_id
-        self.invite_ttl = timedelta(hours=invite_ttl_hours)
+        self.settings = settings
+        self.channel_id = settings.channel_id
+        self.invite_ttl = timedelta(hours=settings.invite_ttl_hours)
         self._lock = asyncio.Lock()
 
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
+
+    def fmt(self, dt: datetime) -> str:
+        return fmt_date(dt, self.settings.tz)
 
     async def expires_at(self, user_id: int) -> datetime | None:
         return await self.db.get_expiry(user_id)
@@ -68,13 +73,13 @@ class SubscriptionService:
     async def grant_access(self, user_id: int, expires: datetime):
         if await self.is_member(user_id):
             # уже в канале, ссылка не нужна
-            await self.bot.send_message(user_id, f"Оплата прошла, спасибо! Подписка активна до {fmt_date(expires)}")
+            await self.bot.send_message(user_id, f"Оплата прошла, спасибо! Подписка активна до {self.fmt(expires)}")
             return
         link = await self.make_invite(user_id)
         hours = int(self.invite_ttl.total_seconds() // 3600)
         await self.bot.send_message(
             user_id,
-            f"Оплата прошла, спасибо! Подписка активна до {fmt_date(expires)}\n\n"
+            f"Оплата прошла, спасибо! Подписка активна до {self.fmt(expires)}\n\n"
             f"Вот твоя личная ссылка в канал, она работает {hours} ч:\n{link}",
         )
 
@@ -108,12 +113,12 @@ class SubscriptionService:
         for user_id in await self.db.due_reminders("reminded_1d", now, now + timedelta(days=1)):
             await self.db.mark_reminded(user_id, "reminded_1d", "reminded_3d")
             expires = await self.db.get_expiry(user_id)
-            await self._notify(user_id, f"Подписка закончится меньше чем через сутки, {fmt_date(expires)}. "
+            await self._notify(user_id, f"Подписка закончится меньше чем через сутки, {self.fmt(expires)}. "
                                         f"Продлить?", reply_markup=renew_kb())
         for user_id in await self.db.due_reminders("reminded_3d", now, now + timedelta(days=3)):
             await self.db.mark_reminded(user_id, "reminded_3d")
             expires = await self.db.get_expiry(user_id)
-            await self._notify(user_id, f"Подписка закончится через 3 дня, {fmt_date(expires)}. Продлить?",
+            await self._notify(user_id, f"Подписка закончится через 3 дня, {self.fmt(expires)}. Продлить?",
                                reply_markup=renew_kb())
 
     async def kick(self, user_id: int) -> str:

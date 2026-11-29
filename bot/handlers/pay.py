@@ -1,26 +1,27 @@
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 
-from bot.plans import DAYS_IN_MONTH, PLANS, plan_title
+from bot.config import Settings
+from bot.plans import DAYS_IN_MONTH, plan_title
 from bot.subs import SubscriptionService
-from bot.texts import CHANNEL_TITLE
 
 router = Router()
 
 
 @router.callback_query(F.data.startswith("plan:"))
-async def choose_plan(call: CallbackQuery):
+async def choose_plan(call: CallbackQuery, settings: Settings):
     months = int(call.data.split(":")[1])
-    if months not in PLANS:
+    prices = settings.stars_prices
+    if months not in prices:
         await call.answer("Такого тарифа нет", show_alert=True)
         return
     # звёзды: валюта XTR, токен провайдера не нужен
     await call.message.answer_invoice(
         title=f"Подписка на {plan_title(months)}",
-        description=f"Доступ в «{CHANNEL_TITLE}» на {plan_title(months)}",
+        description=f"Доступ в «{settings.channel_title}» на {plan_title(months)}",
         payload=f"sub:{months}",
         currency="XTR",
-        prices=[LabeledPrice(label=plan_title(months), amount=PLANS[months])],
+        prices=[LabeledPrice(label=plan_title(months), amount=prices[months])],
     )
     await call.answer()
 
