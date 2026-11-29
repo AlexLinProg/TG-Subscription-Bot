@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS payments (
     amount REAL NOT NULL,
     days INTEGER NOT NULL,
     charge_id TEXT UNIQUE,
+    refunded INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS invites (
@@ -121,6 +122,18 @@ class Database:
 
     async def revenue(self) -> dict[str, float]:
         cur = await self.conn.execute(
-            "SELECT currency, SUM(amount) AS total FROM payments WHERE method != 'manual' GROUP BY currency"
+            "SELECT currency, SUM(amount) AS total FROM payments WHERE method != 'manual' AND refunded = 0 "
+            "GROUP BY currency"
         )
         return {row["currency"]: row["total"] for row in await cur.fetchall()}
+
+    async def last_star_payment(self, user_id: int) -> aiosqlite.Row | None:
+        cur = await self.conn.execute(
+            "SELECT * FROM payments WHERE user_id = ? AND method = 'stars' AND refunded = 0 ORDER BY id DESC LIMIT 1",
+            (user_id,),
+        )
+        return await cur.fetchone()
+
+    async def mark_refunded(self, payment_id: int):
+        await self.conn.execute("UPDATE payments SET refunded = 1 WHERE id = ?", (payment_id,))
+        await self.conn.commit()

@@ -1,4 +1,5 @@
 from aiogram import Router
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject, Filter
 from aiogram.types import Message
 
@@ -50,3 +51,20 @@ async def revoke(message: Message, command: CommandObject, svc: SubscriptionServ
         await message.answer(f"Забрал доступ у {args[0]}")
     else:
         await message.answer("У него и так нет активной подписки")
+
+
+@router.message(Command("refund"))
+async def refund(message: Message, command: CommandObject, svc: SubscriptionService):
+    args = parse_ints(command, 1)
+    if not args:
+        await message.answer("Так: /refund <id>")
+        return
+    try:
+        amount = await svc.refund(args[0])
+    except TelegramAPIError as e:
+        await message.answer(f"Телеграм не дал вернуть: {e.message}")
+        return
+    if amount is None:
+        await message.answer("Не нашёл у него оплату звёздами")
+    else:
+        await message.answer(f"Вернул {amount} ⭐ пользователю {args[0]}")

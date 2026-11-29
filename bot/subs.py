@@ -156,17 +156,37 @@ class SubscriptionService:
             log.info("не смог написать %s: %s", user_id, e)
         return expires
 
-    async def revoke(self, user_id: int) -> bool:
-        if not await self.is_active(user_id):
-            return False
+    async def _close(self, user_id: int, text: str):
         await self.db.set_expiry(user_id, self.now())
         await self.db.mark_expired(user_id)
         try:
             await self.kick(user_id)
         except TelegramAPIError as e:
             log.warning("не смог убрать %s из канала: %s", user_id, e)
-        await self._notify(user_id, "Доступ к каналу закрыт")
+        await self._notify(user_id, text)
+
+    async def revoke(self, user_id: int) -> bool:
+        if not await self.is_active(user_id):
+            return False
+        await self._close(user_id, "Доступ к каналу закрыт")
         return True
+
+    async def refund(self, user_id: int) -> int | None:
+        """Возвращает звёзды за последнюю оплату и срезает её дни. Отдаёт сумму или None."""
+        async with self._lock:
+            payment = await self.db.last_star_payment(user_id)
+            if payment is None:
+                return None
+            await self.bot.refund_star_payment(user_id, payment["charge_id"])
+            await self.db.mark_refunded(payment["id"])
+            expires = await self.db.get_expiry(user_id)
+            new_expires = expires - timedelta(days=payment["days"]) if expires else self.now()
+            if new_expires > self.now():
+                await self.db.set_expiry(user_id, new_expires)
+                await self._notify(user_id, f"Звёзды вернули, подписка теперь до {self.fmt(new_expires)}")
+            else:
+                await self._close(user_id, "Звёзды вернули, доступ к каналу закрыт")
+            return int(payment["amount"])
 
     async def stats(self) -> tuple[int, dict[str, float]]:
         return await self.db.count_active(self.now()), await self.db.revenue()
