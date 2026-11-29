@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     check_interval_min: int = 10
     invite_ttl_hours: int = 24
     timezone: str = "Europe/Moscow"
+    # если телега у сервера не открывается: http://user:pass@host:port или socks5://...
+    proxy_url: str = ""
 
     @property
     def stars_prices(self) -> dict[int, int]:

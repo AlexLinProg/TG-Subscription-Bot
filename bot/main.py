@@ -3,6 +3,7 @@ import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 
 from bot.config import Settings
 from bot.crypto import CryptoPay
@@ -15,7 +16,8 @@ from bot.subs import SubscriptionService
 async def main():
     logging.basicConfig(level=logging.INFO)
     settings = Settings()
-    bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode="HTML"))
+    session = AiohttpSession(proxy=settings.proxy_url) if settings.proxy_url else None
+    bot = Bot(settings.bot_token, session=session, default=DefaultBotProperties(parse_mode="HTML"))
     dp = Dispatcher()
     dp.include_routers(admin.router, start.router, pay.router, join.router)
 
