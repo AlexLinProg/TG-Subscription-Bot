@@ -2,41 +2,90 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 
 from bot.config import Settings
+from bot.keyboards import methods_kb
 from bot.plans import DAYS_IN_MONTH, plan_title
 from bot.subs import SubscriptionService
 
 router = Router()
 
+CURRENCY = {"stars": "XTR", "rub": "RUB"}
+
+
+def invoice_amount(settings: Settings, method: str, months: int) -> int | None:
+    """Сумма для инвойса в минимальных единицах: звёзды как есть, рубли в копейках."""
+    price = settings.prices(method).get(months)
+    if price is None:
+        return None
+    return int(price) if method == "stars" else round(price * 100)
+
+
+def check_payload(settings: Settings, payload: str, currency: str, total: int) -> tuple[str, int] | None:
+    # sub:<способ>:<месяцы>, и сумма должна совпасть с текущей ценой
+    try:
+        prefix, method, months = payload.split(":")
+        months = int(months)
+    except ValueError:
+        return None
+    if prefix != "sub" or CURRENCY.get(method) != currency:
+        return None
+    if invoice_amount(settings, method, months) != total:
+        return None
+    return method, months
+
+
+async def send_invoice(message: Message, settings: Settings, method: str, months: int):
+    await message.answer_invoice(
+        title=f"Подписка на {plan_title(months)}",
+        description=f"Доступ в «{settings.channel_title}» на {plan_title(months)}",
+        payload=f"sub:{method}:{months}",
+        currency=CURRENCY[method],
+        prices=[LabeledPrice(label=plan_title(months), amount=invoice_amount(settings, method, months))],
+        # для звёзд токен провайдера не нужен
+        provider_token=settings.payments_provider_token if method == "rub" else None,
+    )
+
 
 @router.callback_query(F.data.startswith("plan:"))
 async def choose_plan(call: CallbackQuery, settings: Settings):
     months = int(call.data.split(":")[1])
-    prices = settings.stars_prices
-    if months not in prices:
+    methods = settings.methods_for(months)
+    if not methods:
         await call.answer("Такого тарифа нет", show_alert=True)
         return
-    # звёзды: валюта XTR, токен провайдера не нужен
-    await call.message.answer_invoice(
-        title=f"Подписка на {plan_title(months)}",
-        description=f"Доступ в «{settings.channel_title}» на {plan_title(months)}",
-        payload=f"sub:{months}",
-        currency="XTR",
-        prices=[LabeledPrice(label=plan_title(months), amount=prices[months])],
-    )
+    if methods == ["stars"]:
+        await send_invoice(call.message, settings, "stars", months)
+    else:
+        await call.message.answer(f"{plan_title(months)}. Как удобнее оплатить?",
+                                  reply_markup=methods_kb(months, methods))
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("pay:"))
+async def choose_method(call: CallbackQuery, settings: Settings):
+    _, method, months = call.data.split(":")
+    months = int(months)
+    if method not in settings.methods_for(months):
+        await call.answer("Этот способ сейчас недоступен", show_alert=True)
+        return
+    await send_invoice(call.message, settings, method, months)
     await call.answer()
 
 
 @router.pre_checkout_query()
-async def pre_checkout(query: PreCheckoutQuery):
+async def pre_checkout(query: PreCheckoutQuery, settings: Settings):
+    if check_payload(settings, query.invoice_payload, query.currency, query.total_amount) is None:
+        await query.answer(ok=False, error_message="Цена или тариф поменялись, выбери заново через /start")
+        return
     await query.answer(ok=True)
 
 
 @router.message(F.successful_payment)
 async def paid(message: Message, svc: SubscriptionService):
     sp = message.successful_payment
-    months = int(sp.invoice_payload.split(":")[1])
-    expires = await svc.pay(message.from_user.id, "stars", sp.currency, sp.total_amount,
-                            months * DAYS_IN_MONTH, sp.telegram_payment_charge_id)
+    _, method, months = sp.invoice_payload.split(":")
+    amount = sp.total_amount if method == "stars" else sp.total_amount / 100
+    expires = await svc.pay(message.from_user.id, method, sp.currency, amount,
+                            int(months) * DAYS_IN_MONTH, sp.telegram_payment_charge_id)
     if expires is None:
         await message.answer("Этот платёж уже учтён")
         return

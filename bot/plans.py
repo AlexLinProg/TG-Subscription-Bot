@@ -1,6 +1,8 @@
 # месяц считаю ровно за 30 дней, так проще
 DAYS_IN_MONTH = 30
 
+METHODS = {"stars": "Звёзды ⭐", "rub": "Картой, рубли"}
+
 
 def parse_prices(raw: str) -> dict[int, float]:
     """'1:250, 3:650' -> {1: 250.0, 3: 650.0}"""

@@ -2,7 +2,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from bot.plans import parse_prices
+from bot.plans import METHODS, parse_prices
 
 
 class Settings(BaseSettings):
@@ -15,8 +15,11 @@ class Settings(BaseSettings):
     # id админов бота через запятую
     admin_ids: str = ""
 
-    # срок в месяцах: цена в звёздах
+    # срок в месяцах: цена. звёзды есть всегда, остальное по желанию
     prices_stars: str = "1:250,2:450,3:650,6:1200,12:2200"
+    prices_rub: str = ""
+    # токен провайдера из BotFather (ЮKassa), без него рубли не показываю
+    payments_provider_token: str = ""
 
     db_path: str = "subs.db"
     check_interval_min: int = 10
@@ -26,6 +29,16 @@ class Settings(BaseSettings):
     @property
     def stars_prices(self) -> dict[int, int]:
         return {m: int(p) for m, p in parse_prices(self.prices_stars).items()}
+
+    def prices(self, method: str) -> dict[int, float]:
+        if method == "stars":
+            return self.stars_prices
+        if method == "rub" and self.payments_provider_token:
+            return parse_prices(self.prices_rub)
+        return {}
+
+    def methods_for(self, months: int) -> list[str]:
+        return [m for m in METHODS if months in self.prices(m)]
 
     @property
     def admins(self) -> set[int]:

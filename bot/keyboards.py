@@ -1,6 +1,6 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot.plans import plan_title
+from bot.plans import METHODS, plan_title
 
 
 def plans_kb(prices: dict[int, int]) -> InlineKeyboardMarkup:
@@ -13,3 +13,8 @@ def plans_kb(prices: dict[int, int]) -> InlineKeyboardMarkup:
 
 def renew_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Продлить", callback_data="renew")]])
+
+
+def methods_kb(months: int, methods: list[str]) -> InlineKeyboardMarkup:
+    rows = [[InlineKeyboardButton(text=METHODS[m], callback_data=f"pay:{m}:{months}")] for m in methods]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
