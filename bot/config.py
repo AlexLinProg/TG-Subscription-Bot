@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     channel_id: int
     channel_title: str = "Закрытый канал"
     channel_about: str = "Тут посты, которых нет в открытом доступе."
+    # id админов бота через запятую
+    admin_ids: str = ""
 
     # срок в месяцах: цена в звёздах
     prices_stars: str = "1:250,2:450,3:650,6:1200,12:2200"
@@ -24,6 +26,10 @@ class Settings(BaseSettings):
     @property
     def stars_prices(self) -> dict[int, int]:
         return {m: int(p) for m, p in parse_prices(self.prices_stars).items()}
+
+    @property
+    def admins(self) -> set[int]:
+        return {int(x) for x in self.admin_ids.replace(" ", "").split(",") if x}
 
     @property
     def tz(self) -> ZoneInfo:

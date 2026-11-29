@@ -70,18 +70,14 @@ class SubscriptionService:
             return False
         return member.status in IN_CHANNEL or (member.status == "restricted" and member.is_member)
 
-    async def grant_access(self, user_id: int, expires: datetime):
-        if await self.is_member(user_id):
-            # уже в канале, ссылка не нужна
-            await self.bot.send_message(user_id, f"Оплата прошла, спасибо! Подписка активна до {self.fmt(expires)}")
-            return
-        link = await self.make_invite(user_id)
-        hours = int(self.invite_ttl.total_seconds() // 3600)
-        await self.bot.send_message(
-            user_id,
-            f"Оплата прошла, спасибо! Подписка активна до {self.fmt(expires)}\n\n"
-            f"Вот твоя личная ссылка в канал, она работает {hours} ч:\n{link}",
-        )
+    async def grant_access(self, user_id: int, expires: datetime, intro: str = "Оплата прошла, спасибо!"):
+        text = f"{intro} Подписка активна до {self.fmt(expires)}"
+        # если уже в канале, ссылка не нужна
+        if not await self.is_member(user_id):
+            link = await self.make_invite(user_id)
+            hours = int(self.invite_ttl.total_seconds() // 3600)
+            text += f"\n\nВот твоя личная ссылка в канал, она работает {hours} ч:\n{link}"
+        await self.bot.send_message(user_id, text)
 
     async def on_join_request(self, user_id: int, link: str | None = None) -> bool:
         if await self.is_active(user_id):
@@ -147,3 +143,30 @@ class SubscriptionService:
     async def tick(self):
         await self.send_reminders()
         await self.expire_subscriptions()
+
+    # дальше всё для админки
+
+    async def give(self, user_id: int, days: int) -> datetime:
+        async with self._lock:
+            await self.db.add_payment(user_id, "manual", "-", 0, days, None, self.now())
+            expires = await self._extend(user_id, days)
+        try:
+            await self.grant_access(user_id, expires, intro="Тебе выдали доступ к каналу.")
+        except TelegramAPIError as e:
+            log.info("не смог написать %s: %s", user_id, e)
+        return expires
+
+    async def revoke(self, user_id: int) -> bool:
+        if not await self.is_active(user_id):
+            return False
+        await self.db.set_expiry(user_id, self.now())
+        await self.db.mark_expired(user_id)
+        try:
+            await self.kick(user_id)
+        except TelegramAPIError as e:
+            log.warning("не смог убрать %s из канала: %s", user_id, e)
+        await self._notify(user_id, "Доступ к каналу закрыт")
+        return True
+
+    async def stats(self) -> tuple[int, dict[str, float]]:
+        return await self.db.count_active(self.now()), await self.db.revenue()

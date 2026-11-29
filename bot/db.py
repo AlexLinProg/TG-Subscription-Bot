@@ -114,3 +114,13 @@ class Database:
     async def mark_expired(self, user_id: int):
         await self.conn.execute("UPDATE subscriptions SET expired = 1 WHERE user_id = ?", (user_id,))
         await self.conn.commit()
+
+    async def count_active(self, now: datetime) -> int:
+        cur = await self.conn.execute("SELECT COUNT(*) FROM subscriptions WHERE expires_at > ?", (to_db(now),))
+        return (await cur.fetchone())[0]
+
+    async def revenue(self) -> dict[str, float]:
+        cur = await self.conn.execute(
+            "SELECT currency, SUM(amount) AS total FROM payments WHERE method != 'manual' GROUP BY currency"
+        )
+        return {row["currency"]: row["total"] for row in await cur.fetchall()}

@@ -6,7 +6,7 @@ from aiogram.client.default import DefaultBotProperties
 
 from bot.config import Settings
 from bot.db import Database
-from bot.handlers import join, pay, start
+from bot.handlers import admin, join, pay, start
 from bot.scheduler import every
 from bot.subs import SubscriptionService
 
@@ -16,7 +16,7 @@ async def main():
     settings = Settings()
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode="HTML"))
     dp = Dispatcher()
-    dp.include_routers(start.router, pay.router, join.router)
+    dp.include_routers(admin.router, start.router, pay.router, join.router)
 
     db = Database(settings.db_path)
     await db.connect()
